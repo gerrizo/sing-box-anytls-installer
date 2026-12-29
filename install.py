@@ -1,4 +1,3 @@
-
 import os
 import json
 import secrets
@@ -39,6 +38,21 @@ def get_public_ip():
 
     return None
 
+
+def update_system():
+    print("\n1. Updating package lists and installing dependencies...")
+
+    run_cmd(["apt-get", "update"])
+
+    run_cmd([
+        "apt-get", "install", "-y",
+        "curl",
+        "openssl",
+        "ca-certificates",
+        "kmod"
+    ])
+
+    print("System dependencies installed successfully!")
 
 def enable_bbr():
     print("\n1. Enabling Google TCP BBR...")
@@ -214,6 +228,7 @@ def main():
     password = secrets.token_urlsafe(24)
 
     try:
+        update_system()
         enable_bbr()
         install_sing_box()
         generate_certificate()
