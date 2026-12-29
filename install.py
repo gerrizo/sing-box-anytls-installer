@@ -15,6 +15,9 @@ CERT_DIR = "/etc/sing-box/cert"
 CERT_PATH = f"{CERT_DIR}/cert.pem"
 KEY_PATH = f"{CERT_DIR}/private.key"
 
+BBR_SYSCTL_PATH = "/etc/sysctl.d/99-bbr.conf"
+BBR_MODULE_PATH = "/etc/modules-load.d/99-bbr.conf"
+
 
 def run_cmd(cmd):
     subprocess.run(cmd, check=True)
@@ -37,17 +40,71 @@ def get_public_ip():
     return None
 
 
+def enable_bbr():
+    print("\n1. Enabling Google TCP BBR...")
+
+    try:
+        # Load required kernel modules
+        run_cmd(["modprobe", "tcp_bbr"])
+        run_cmd(["modprobe", "sch_fq"])
+
+        # Check whether BBR is supported
+        available = subprocess.check_output(
+            ["sysctl", "-n", "net.ipv4.tcp_available_congestion_control"],
+            text=True
+        ).strip().split()
+
+        if "bbr" not in available:
+            raise RuntimeError("BBR is not available in the kernel.")
+
+        # Save modules for automatic loading after reboot
+        with open(BBR_MODULE_PATH, "w") as f:
+            f.write("tcp_bbr\nsch_fq\n")
+
+        # Save persistent BBR settings
+        with open(BBR_SYSCTL_PATH, "w") as f:
+            f.write(
+                "net.core.default_qdisc = fq\n"
+                "net.ipv4.tcp_congestion_control = bbr\n"
+            )
+
+        # Apply settings immediately
+        run_cmd(["sysctl", "-p", BBR_SYSCTL_PATH])
+
+        # Verify BBR
+        current = subprocess.check_output(
+            ["sysctl", "-n", "net.ipv4.tcp_congestion_control"],
+            text=True
+        ).strip()
+
+        qdisc = subprocess.check_output(
+            ["sysctl", "-n", "net.core.default_qdisc"],
+            text=True
+        ).strip()
+
+        if current != "bbr" or qdisc != "fq":
+            raise RuntimeError("BBR verification failed.")
+
+        print("BBR successfully enabled!")
+        print(f"TCP congestion control: {current}")
+        print(f"Default queue discipline: {qdisc}")
+
+    except Exception as e:
+        print(f"WARNING: Could not enable BBR: {e}")
+        print("Continuing with sing-box installation...")
+
+
 def install_sing_box():
-    print("1. Installing latest stable sing-box...")
+    print("\n2. Installing latest stable sing-box...")
 
     run_cmd([
-        "bash", "-c",
+        "bash", "-o", "pipefail", "-c",
         "curl -fsSL https://sing-box.app/install.sh | sh"
     ])
 
 
 def generate_certificate():
-    print("2. Generating self-signed TLS certificate...")
+    print("\n3. Generating self-signed TLS certificate...")
 
     os.makedirs(CERT_DIR, exist_ok=True)
 
@@ -69,7 +126,7 @@ def generate_certificate():
 
 
 def create_config(password):
-    print("3. Writing AnyTLS configuration...")
+    print("\n4. Writing AnyTLS configuration...")
 
     config = {
         "log": {
@@ -121,14 +178,14 @@ def create_config(password):
 
 
 def start_service():
-    print("4. Validating sing-box configuration...")
+    print("\n5. Validating sing-box configuration...")
 
     run_cmd([
         "sing-box", "check",
         "-c", CONFIG_PATH
     ])
 
-    print("5. Enabling and restarting sing-box...")
+    print("\n6. Enabling and restarting sing-box...")
 
     run_cmd(["systemctl", "enable", "sing-box"])
     run_cmd(["systemctl", "restart", "sing-box"])
@@ -157,6 +214,7 @@ def main():
     password = secrets.token_urlsafe(24)
 
     try:
+        enable_bbr()
         install_sing_box()
         generate_certificate()
         create_config(password)
