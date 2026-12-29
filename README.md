@@ -62,7 +62,7 @@ curl -O https://raw.githubusercontent.com/gerrizo/sing-box-anytls-installer/main
 也可以手动下载脚本后运行：
 
 ```bash
-sudo python3 install_anytls.py
+sudo python3 install.py
 ```
 
 脚本会自动更新软件包列表并安装所需依赖，无需提前手动安装 OpenSSL 或 curl。
